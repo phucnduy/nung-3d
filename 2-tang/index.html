@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NUNG - mô hình 2 tầng</title>
+<meta name="claude:search" content="Trình xem 3D tương tác của một quán cà phê 2 tầng có sân thượng trên lô đất mũi nhọn. Người xem xoay, phóng to, chọn các góc nhìn có sẵn ở ngoài nhà và từng tầng, hoặc cắt ngang từng tầng để nhìn bố trí bàn ghế từ trên xuống. Giao diện tông đất nung, kem và nâu than, mô hình chiếm toàn màn hình.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap">
+<style>
+/* VOICE: bản xem mô hình cho chủ nhà, gọn, rõ, như bảng chú giải bản vẽ kiến trúc
+   IDEA: tờ bìa hồ sơ thiết kế đặt cạnh mô hình gỗ: mô hình là chính, nhãn chỉ ở mép
+   PICTURE: chính mô hình 3D, tràn toàn màn hình
+   COLOUR and TYPE: đất nung #C4572E, nâu than #2B2A28, kem #F4EEE4 (màu của quán); Be Vietnam Pro
+   LAYOUT: cụm điều hướng ở góc trên trái, bảng góc nhìn + cắt tầng nhỏ ở mép phải (dưới đáy khi màn hẹp) */
+:root{color-scheme:light dark;--bg:light-dark(#F4EEE4,#1C1A18);--ink:light-dark(#2B2A28,#F1E9DC);--mute:light-dark(#6E655B,#B8AC9C);
+--panel:light-dark(rgba(244,238,228,.92),rgba(34,31,28,.9));--line:light-dark(#DDD2C2,#3B3631);--terra:#C4572E;--terra-ink:#fff}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Be Vietnam Pro",system-ui,sans-serif;overflow:hidden}
+#view{position:fixed;inset:0;display:block;width:100%;height:100%;touch-action:none}
+.nav{position:fixed;top:12px;left:12px;display:grid;grid-template-columns:repeat(3,34px) 34px;grid-template-rows:repeat(3,34px);gap:4px;padding:8px;
+  background:var(--panel);border:1px solid var(--line);border-radius:12px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.nav button{min-height:0;width:34px;height:34px;padding:0;display:grid;place-items:center;border-radius:10px}
+.nav svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.nav .up{grid-area:1/2}.nav .lf{grid-area:2/1}.nav .hm{grid-area:2/2}.nav .rt{grid-area:2/3}.nav .dn{grid-area:3/2}
+.nav .zi{grid-area:1/4}.nav .zo{grid-area:3/4}
+.panel{position:fixed;top:12px;right:12px;width:200px;max-height:calc(100% - 24px);overflow-y:auto;padding:11px;background:var(--panel);
+  border:1px solid var(--line);border-radius:14px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.panel h2{margin:0 0 6px;font-size:12px;font-weight:800}
+.grp{margin:0 0 9px}
+.grp span{display:block;font-size:10px;color:var(--mute);margin:0 0 4px}
+.row{display:flex;flex-wrap:wrap;gap:4px}
+button{font:600 14px/1.2 inherit;font-family:inherit;color:var(--ink);background:transparent;border:1px solid var(--line);
+  border-radius:999px;min-height:44px;padding:8px 14px;cursor:pointer;transition:background .15s,border-color .15s}
+button:hover{border-color:var(--terra)}
+button:focus-visible{outline:3px solid var(--terra);outline-offset:2px}
+.panel button{font-size:11px;min-height:30px;padding:5px 9px}
+button[aria-pressed=true]{background:var(--terra);border-color:var(--terra);color:var(--terra-ink)}
+.cut{margin-top:3px;padding-top:9px;border-top:1px solid var(--line)}
+.hint{margin:9px 0 0;font-size:10px;line-height:1.4;color:var(--mute)}
+#load{position:fixed;inset:0;display:grid;place-items:center;background:var(--bg);z-index:5;transition:opacity .4s}
+#load.done{opacity:0;pointer-events:none}
+.lbox{width:min(360px,80vw)}
+.lbox h2{margin:0 0 10px;font-size:24px;font-weight:800}
+.bar{height:8px;border-radius:8px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--terra);transition:width .2s}
+#lmsg{margin:10px 0 0;font-size:14px;color:var(--mute)}
+@media(max-width:700px){
+  .nav{top:8px;left:8px}
+  .panel{top:auto;left:10px;right:10px;bottom:10px;width:auto;max-height:28vh;padding:9px}
+  .row{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.row button{flex:none}
+  .hint{display:none}
+}
+@media(prefers-reduced-motion:reduce){#load,.bar i,button{transition:none}}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="load" role="status" aria-live="polite"><div class="lbox"><h2>Đang tải mô hình</h2><div class="bar"><i id="lbar"></i></div><p id="lmsg">0 / 20 MB</p></div></div>
+<canvas id="view" aria-label="Mô hình 3D quán NUNG, kéo để xoay"></canvas>
+<nav class="nav" aria-label="Điều hướng mô hình"><button type="button" class="up" data-nav="up" aria-label="Nhìn từ cao hơn" title="Nhìn từ cao hơn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button><button type="button" class="lf" data-nav="lf" aria-label="Xoay sang trái" title="Xoay sang trái"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><button type="button" class="hm" data-nav="hm" aria-label="Về toàn cảnh" title="Về toàn cảnh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7M6 10v10h12V10"/></svg></button><button type="button" class="rt" data-nav="rt" aria-label="Xoay sang phải" title="Xoay sang phải"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button><button type="button" class="dn" data-nav="dn" aria-label="Nhìn từ thấp hơn" title="Nhìn từ thấp hơn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><button type="button" class="zi" data-nav="zi" aria-label="Phóng to" title="Phóng to"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button type="button" class="zo" data-nav="zo" aria-label="Thu nhỏ" title="Thu nhỏ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button></nav>
+<aside class="panel" aria-label="Điều khiển">
+  <h2>Góc nhìn</h2>
+  <div id="cams"></div>
+  <div class="cut"><h2>Cắt tầng</h2><div class="row" id="cuts"></div></div>
+  <p class="hint">Kéo để xoay, cuộn hoặc chụm 2 ngón để phóng to, chuột phải hoặc kéo 2 ngón để dời.</p>
+</aside>
+<script type="module">
+{
+const V = '0.170.0';
+const { Scene, PerspectiveCamera, WebGLRenderer, Color, HemisphereLight, DirectionalLight, Plane, Vector3, PMREMGenerator,
+  AgXToneMapping, PCFSoftShadowMap, MathUtils } = await import('three');
+const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
+const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+const { DRACOLoader } = await import('three/addons/loaders/DRACOLoader.js');
+const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js');
+
+const SIZE = 20.0e6;                                   // dung luong NUNG.glb, khi may chu khong bao Content-Length
+const GROUPS = [
+  ['Ngoài nhà', [['N1_goc60_hoanghon', 'Góc 60'], ['N2_matTay_hoanghon', 'Mặt Tây'], ['N3_mui_toi', 'Mũi nhọn'], ['N4_matBac_toi', 'Mặt Bắc']]],
+  ['Tầng 1', [['T1_cua_chinh', 'Cửa chính'], ['T1_quay_bar', 'Quầy bar'], ['T1_goc60', 'Về góc 60']]],
+  ['Tầng 2', [['T2_nhin_mui', 'Về mũi nhọn'], ['T2_nhin_goc60', 'Về góc 60']]],
+  ['Sân thượng', [['M_santhuong_hoanghon', 'Từ tum thang'], ['M_santhuong_toi', 'Từ mũi nhọn']]]];
+// cao do san (m) cua tung tang; cat o san + 1,9 m de nhin bo tri tu tren xuong
+const CUTS = [['ca-nha', 'Cả nhà', null], ['tang-1', 'Tầng 1', 0], ['tang-2', 'Tầng 2', 3.4], ['san-thuong', 'Sân thượng', 6.4]];
+const CENTER = new Vector3(6, 0, -2.5);                // tam lo dat (toa do three: x, cao, -y Blender)
+const OVERVIEW = { pos: new Vector3(13, 16, -20), tgt: new Vector3(6, 5, -2) };
+
+const $ = id => document.getElementById(id);
+const canvas = $('view');
+const renderer = new WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = AgXToneMapping; renderer.toneMappingExposure = 1.1;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = PCFSoftShadowMap;
+const scene = new Scene(); scene.background = new Color('#CBD9E3');
+scene.environment = new PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.45;
+scene.add(new HemisphereLight('#E4EEF5', '#B98A6A', 0.9));
+const sun = new DirectionalLight('#FFD9B0', 2.6);      // nang chieu chieu vao mat Tay
+sun.position.set(-8, 14, -20).add(CENTER); sun.target.position.copy(CENTER); scene.add(sun, sun.target);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 70 });
+
+const camera = new PerspectiveCamera(45, 1, 0.05, 600);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true; controls.dampingFactor = 0.08; controls.maxDistance = 120;
+let hfov = null;                                       // goc nhin ngang (rad) cua goc may dang chon
+
+const cutPlane = new Plane(new Vector3(0, -1, 0), 0);
+function setCut(id, move) {
+  const c = CUTS.find(x => x[0] === id) || CUTS[0];
+  renderer.clippingPlanes = c[2] === null ? [] : [cutPlane];
+  if (c[2] !== null) cutPlane.constant = c[2] + 1.9;
+  for (const b of $('cuts').children) b.setAttribute('aria-pressed', String(b.dataset.id === c[0]));
+  if (move) {
+    const tgt = CENTER.clone().setY(c[2] === null ? 5 : c[2]);
+    const pos = c[2] === null ? OVERVIEW.pos : tgt.clone().add(new Vector3(3, 13, -10));
+    flyTo(pos, c[2] === null ? OVERVIEW.tgt : tgt, null);
+  }
+}
+
+function fitFov() {
+  const a = camera.aspect;
+  camera.fov = hfov ? Math.min(100, MathUtils.radToDeg(2 * Math.atan(Math.tan(hfov / 2) / a))) : (a < 1 ? 60 : 45);
+  camera.updateProjectionMatrix();
+}
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h; fitFov();
+}
+addEventListener('resize', resize);
+
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let fly = null;
+function flyTo(pos, tgt, fov, dur = 900) {
+  hfov = fov;
+  fly = { p0: camera.position.clone(), t0: controls.target.clone(), p1: pos.clone(), t1: tgt.clone(), s: performance.now(), d: reduce ? 1 : dur };
+  fitFov();
+}
+
+function toThree(v) { return new Vector3(v[0], v[2], -v[1]); }   // Blender Z-len -> glTF Y-len
+function camButtons(cams) {
+  $('cams').innerHTML = GROUPS.map(([g, list]) => '<div class="grp"><span>' + g + '</span><div class="row">' +
+    list.filter(([id]) => cams[id]).map(([id, lb]) => '<button type="button" data-cam="' + id + '" aria-pressed="false">' + lb + '</button>').join('') +
+    '</div></div>').join('');
+  $('cams').addEventListener('click', e => {
+    const b = e.target.closest('button[data-cam]'); if (!b) return;
+    const c = cams[b.dataset.cam], p = toThree(c.pos), d = toThree(c.dir).normalize();
+    for (const x of $('cams').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x === b));
+    setCut('ca-nha', false);
+    flyTo(p, p.clone().addScaledVector(d, 1.5), c.fov);
+  });
+}
+$('cuts').innerHTML = CUTS.map(([id, lb]) => '<button type="button" data-id="' + id + '" aria-pressed="false">' + lb + '</button>').join('');
+$('cuts').addEventListener('click', e => {
+  const b = e.target.closest('button[data-id]'); if (!b) return;
+  for (const x of $('cams').querySelectorAll('button')) x.setAttribute('aria-pressed', 'false');
+  history.replaceState(null, '', '#' + b.dataset.id); setCut(b.dataset.id, true);
+});
+addEventListener('hashchange', () => setCut(location.hash.slice(1), true));
+
+// cum dieu huong: xoay quanh diem nhin, nghieng len/xuong, phong to/thu nho, ve toan canh
+function nudge(dAz, dPol, k) {
+  const t = controls.target.clone(), off = camera.position.clone().sub(t), r = off.length();
+  const az = Math.atan2(off.x, off.z) + dAz;
+  const pol = MathUtils.clamp(Math.acos(MathUtils.clamp(off.y / r, -1, 1)) + dPol, 0.08, Math.PI - 0.08);
+  const r2 = MathUtils.clamp(r * k, 0.3, controls.maxDistance);
+  const p = new Vector3(Math.sin(pol) * Math.sin(az), Math.cos(pol), Math.sin(pol) * Math.cos(az)).multiplyScalar(r2).add(t);
+  flyTo(p, t, hfov, 380);
+}
+const NAV = { lf: [-0.35, 0, 1], rt: [0.35, 0, 1], up: [0, -0.18, 1], dn: [0, 0.18, 1], zi: [0, 0, 0.8], zo: [0, 0, 1.25] };
+document.querySelector('.nav').addEventListener('click', e => {
+  const b = e.target.closest('button[data-nav]'); if (!b) return;
+  if (b.dataset.nav === 'hm') {
+    for (const x of $('cams').querySelectorAll('button')) x.setAttribute('aria-pressed', 'false');
+    history.replaceState(null, '', location.pathname + location.search); setCut('ca-nha', true); return;
+  }
+  nudge(...NAV[b.dataset.nav]);
+});
+
+// Draco: trang artifact chan fetch sang may chu khac, nen worker giai nen nap ban JS cua three qua importScripts (script tu jsdelivr duoc phep)
+const draco = new DRACOLoader();
+draco.setDecoderConfig({ type: 'js' });
+const DRACO_JS = 'https://cdn.jsdelivr.net/npm/three@' + V + '/examples/jsm/libs/draco/gltf/draco_decoder.js';
+draco._loadLibrary = () => Promise.resolve('importScripts(' + JSON.stringify(DRACO_JS) + ');');
+const loader = new GLTFLoader(); loader.setDRACOLoader(draco);
+
+const mb = n => (n / 1e6).toFixed(1).replace('.', ',');
+// Ban dong goi (NUNG_3D_mo_truc_tiep.html) nhung san glb + goc may trong trang, mo bang file:// khong can may chu
+const EMB = document.getElementById('nung-glb'), EMB_CAMS = document.getElementById('nung-cams');
+function onModel(gltf) {
+  gltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  scene.add(gltf.scene);
+  $('lmsg').textContent = 'Đang dựng cảnh...';
+  if (EMB_CAMS) camButtons(JSON.parse(EMB_CAMS.textContent));
+  else fetch('cams.json').then(r => r.json()).then(camButtons).catch(() => { $('cams').textContent = 'Không đọc được danh sách góc máy.'; });
+  const start = location.hash.slice(1);
+  camera.position.copy(OVERVIEW.pos); controls.target.copy(OVERVIEW.tgt);
+  setCut(CUTS.some(c => c[0] === start) ? start : 'ca-nha', CUTS.some(c => c[0] === start));
+  requestAnimationFrame(() => $('load').classList.add('done'));
+}
+function onFail(err) {
+  $('load').querySelector('h2').textContent = 'Không tải được mô hình';
+  $('lmsg').textContent = location.protocol === 'file:' && !EMB
+    ? 'Trình duyệt chặn đọc file khi mở trực tiếp. Hãy mở file NUNG_3D_mo_truc_tiep.html (cùng thư mục) thay cho index.html.'
+    : String(err && err.message || err);
+}
+if (EMB) {
+  $('lmsg').textContent = 'Đang giải nén mô hình...';
+  setTimeout(() => {
+    const bin = atob(EMB.textContent.trim()), buf = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+    loader.parse(buf.buffer, '', onModel, onFail);
+  }, 30);
+} else loader.load('NUNG.glb', onModel, ev => {
+  const tot = ev.total || SIZE;
+  $('lbar').style.width = Math.min(100, 100 * ev.loaded / tot) + '%';
+  $('lmsg').textContent = mb(ev.loaded) + ' / ' + mb(tot) + ' MB';
+}, onFail);
+
+resize();
+renderer.setAnimationLoop(t => {
+  if (fly) {
+    const k = Math.min(1, (t - fly.s) / fly.d), e = k < .5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2;
+    camera.position.lerpVectors(fly.p0, fly.p1, e); controls.target.lerpVectors(fly.t0, fly.t1, e);
+    if (k >= 1) fly = null;
+  }
+  controls.update(); renderer.render(scene, camera);
+});
+}
+</script>
+</body>
+</html>
